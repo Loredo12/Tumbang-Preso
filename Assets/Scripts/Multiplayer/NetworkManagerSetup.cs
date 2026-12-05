@@ -1,0 +1,196 @@
+using System.Collections.Generic;
+using TumbagPreso.Gameplay;
+using Unity.Netcode;
+using Unity.Netcode.Transports.UTP;
+using UnityEngine;
+
+namespace TumbagPreso.Multiplayer
+{
+    /// <summary>
+    /// Configures connection approval (max 10 players), assigns lobby slots and spawn positions,
+    /// and exposes simple session control (host / join / leave) for the UI.
+    /// Also owns a temporary IMGUI test panel (used only by the Phase 1 test scene).
+    /// </summary>
+    [RequireComponent(typeof(NetworkManager))]
+    [RequireComponent(typeof(UnityTransport))]
+    public class NetworkManagerSetup : MonoBehaviour
+    {
+        public const int MaxPlayers = 10;
+        public static NetworkManagerSetup Instance { get; private set; }
+
+        [SerializeField] private string address = "127.0.0.1";
+        [SerializeField] private ushort port = 7777;
+        [SerializeField] private float spawnRadius = 4f;
+        [SerializeField] private bool showDebugPanel = true;
+
+        private NetworkManager networkManager;
+        private UnityTransport transport;
+        private readonly Dictionary<ulong, int> slotByClient = new Dictionary<ulong, int>();
+        private string status = "Offline";
+
+        public string Status => status;
+
+        public string Address
+        {
+            get => address;
+            set => address = string.IsNullOrWhiteSpace(value) ? "127.0.0.1" : value.Trim();
+        }
+
+        private void Awake()
+        {
+            if (Instance != null && Instance != this)
+            {
+                Debug.LogWarning("Duplicate NetworkManagerSetup found - destroying the extra NetworkManager object.");
+                Destroy(gameObject);
+                return;
+            }
+
+            Instance = this;
+            networkManager = GetComponent<NetworkManager>();
+            transport = GetComponent<UnityTransport>();
+
+            networkManager.NetworkConfig.ConnectionApproval = true;
+            networkManager.ConnectionApprovalCallback = ApproveConnection;
+            networkManager.OnClientConnectedCallback += OnClientConnected;
+            networkManager.OnClientDisconnectCallback += OnClientDisconnected;
+            networkManager.OnServerStopped += OnServerStopped;
+        }
+
+        private void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
+            if (networkManager == null) return;
+            networkManager.OnClientConnectedCallback -= OnClientConnected;
+            networkManager.OnClientDisconnectCallback -= OnClientDisconnected;
+            networkManager.OnServerStopped -= OnServerStopped;
+        }
+
+        // ---------------- Server-side slot / approval logic ----------------
+
+        private void ApproveConnection(NetworkManager.ConnectionApprovalRequest request, NetworkManager.ConnectionApprovalResponse response)
+        {
+            ulong clientId = request.ClientNetworkId;
+            int slot = GetOrAssignSlot(clientId);
+
+            if (slot < 0)
+            {
+                response.Approved = false;
+                response.CreatePlayerObject = false;
+                response.Reason = "Lobby is full (" + MaxPlayers + "/" + MaxPlayers + ").";
+                return;
+            }
+
+            response.Approved = true;
+            response.CreatePlayerObject = true;
+            response.Position = GetSpawnPosition(slot);
+            response.Rotation = Quaternion.identity;
+            response.Pending = false;
+        }
+
+        /// <summary>Server only. Returns the 0-based lobby slot for a client, assigning one if needed. -1 if the lobby is full.</summary>
+        public int GetOrAssignSlot(ulong clientId)
+        {
+            if (slotByClient.TryGetValue(clientId, out int existing)) return existing;
+
+            for (int slot = 0; slot < MaxPlayers; slot++)
+            {
+                if (!slotByClient.ContainsValue(slot))
+                {
+                    slotByClient[clientId] = slot;
+                    return slot;
+                }
+            }
+            return -1;
+        }
+
+        /// <summary>Position of a lobby slot on the circle (slot 0 is at the top, going counter-clockwise).</summary>
+        public static Vector2 GetSlotPosition(int slot, float radius)
+        {
+            float angle = (slot / (float)MaxPlayers) * Mathf.PI * 2f + Mathf.PI * 0.5f;
+            return new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * radius;
+        }
+
+        public Vector2 GetSpawnPosition(int slot)
+        {
+            return GetSlotPosition(slot, spawnRadius);
+        }
+
+        // ---------------- Callbacks ----------------
+
+        private void OnClientConnected(ulong clientId)
+        {
+            if (!networkManager.IsServer && clientId == networkManager.LocalClientId)
+                status = "Connected to host";
+            Debug.Log("[Network] Client connected: " + clientId);
+        }
+
+        private void OnClientDisconnected(ulong clientId)
+        {
+            Debug.Log("[Network] Client disconnected: " + clientId);
+            if (networkManager.IsServer)
+            {
+                slotByClient.Remove(clientId);
+            }
+            else
+            {
+                string reason = networkManager.DisconnectReason;
+                status = string.IsNullOrEmpty(reason) ? "Disconnected" : "Disconnected: " + reason;
+            }
+        }
+
+        private void OnServerStopped(bool wasHost)
+        {
+            slotByClient.Clear();
+            status = "Offline";
+        }
+
+        // ---------------- Session control ----------------
+
+        public void StartHostSession()
+        {
+            transport.SetConnectionData("127.0.0.1", port, "0.0.0.0");
+            status = networkManager.StartHost() ? "Hosting on port " + port : "Failed to start host";
+        }
+
+        public void StartClientSession()
+        {
+            transport.SetConnectionData(address, port);
+            status = "Connecting to " + address + ":" + port + "...";
+            if (!networkManager.StartClient()) status = "Failed to start client";
+        }
+
+        public void Disconnect()
+        {
+            networkManager.Shutdown();
+            status = "Offline";
+        }
+
+        // ---------------- Temporary Phase 1 test panel ----------------
+
+        private void OnGUI()
+        {
+            if (!showDebugPanel || networkManager == null) return;
+
+            float s = Mathf.Max(1f, Screen.height / 540f);
+            GUI.matrix = Matrix4x4.Scale(new Vector3(s, s, 1f));
+            GUILayout.BeginArea(new Rect(10, 10, 300, 260), GUI.skin.box);
+            GUILayout.Label("TUMBAG PRESO - Network Test (Phase 1)");
+            GUILayout.Label("Status: " + status);
+
+            if (!networkManager.IsClient && !networkManager.IsServer)
+            {
+                GUILayout.Label("Host address (for Client):");
+                address = GUILayout.TextField(address);
+                if (GUILayout.Button("Start Host")) StartHostSession();
+                if (GUILayout.Button("Start Client")) StartClientSession();
+            }
+            else
+            {
+                GUILayout.Label("Players: " + PlayerController.All.Count + "/" + MaxPlayers);
+                GUILayout.Label("Move: WASD / Arrow keys");
+                if (GUILayout.Button("Disconnect")) Disconnect();
+            }
+            GUILayout.EndArea();
+        }
+    }
+}
