@@ -15,6 +15,7 @@ GameObject:
   - component: {fileID: 6301637601554158888}
   - component: {fileID: 4950212287111570619}
   - component: {fileID: 4640110879146355059}
+  - component: {fileID: 3035470491177106229}
   m_Layer: 10
   m_Name: Slipper
   m_TagString: Untagged
@@ -182,7 +183,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
-  GlobalObjectIdHash: 3047298318
+  GlobalObjectIdHash: 2218114467
   InScenePlacedSourceGlobalObjectIdHash: 0
   m_InScenePlacedDisabledByDefault: 0
   DeferredDespawnTick: 0
@@ -260,3 +261,31 @@ MonoBehaviour:
   UseRigidBodyForMotion: 1
   AutoUpdateKinematicState: 1
   AutoSetKinematicOnDespawn: 1
+--- !u!114 &3035470491177106229
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7162838167476433519}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7a52c5801238b8b4296caa69133f003e, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TumbagPreso.Gameplay.SlipperController
+  ShowTopMostFoldoutHeaderGroup: 1
+  State:
+    UpdateTraits:
+      MinSecondsBetweenUpdates: 0
+      MaxSecondsBetweenUpdates: 0
+    m_InternalValue: 0
+  ThrowerNumber:
+    UpdateTraits:
+      MinSecondsBetweenUpdates: 0
+      MaxSecondsBetweenUpdates: 0
+    m_InternalValue: 0
+  restSpeed: 0.15
+  restSeconds: 0.4
+  maxFlightSeconds: 8
+  autoReturnForTesting: 1
+  testReturnDelay: 2

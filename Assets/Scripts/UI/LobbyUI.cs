@@ -84,17 +84,19 @@ namespace TumbagPreso.UI
             int required = LobbyManager.RequiredPlayers;
             int count = PlayerController.All.Count;
             bool full = count >= required;
+            bool inLobbyPhase = GameManager.Instance == null || GameManager.Instance.Phase.Value == GamePhase.Lobby;
 
             connectionPanel.SetActive(!online);
             leaveButton.gameObject.SetActive(online);
             startButton.gameObject.SetActive(isHost);
-            startButton.interactable = isHost && full;
+            startButton.interactable = isHost && full && inLobbyPhase;
 
             statusText.text = "Status: " + setup.Status;
             countText.text = "Connected: " + count + "/" + required;
 
             if (!online) hintText.text = "Host a game, or enter the host address and join.";
             else if (connecting) hintText.text = "Connecting...";
+            else if (!inLobbyPhase) hintText.text = "Spinning the can... who will be the Taya?";
             else if (!full) hintText.text = "Waiting for players... (" + count + "/" + required + ")";
             else if (isHost) hintText.text = "All " + required + " players are here! Press START GAME.";
             else hintText.text = "Waiting for the host to start the game...";

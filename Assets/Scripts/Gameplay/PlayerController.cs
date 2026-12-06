@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using TMPro;
 using TumbagPreso.Multiplayer;
 using Unity.Netcode;
+using Unity.Netcode.Components;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -11,7 +12,7 @@ namespace TumbagPreso.Gameplay
     /// <summary>
     /// Server-authoritative 2D movement. The owning client only sends its input direction;
     /// the server clamps it, moves the Rigidbody2D, and NetworkTransform replicates the position.
-    /// Also tracks every spawned player (on every peer) and shows the player number above the square.
+    /// Also tracks every spawned player (on every peer), the player's role, and shows the player number above the square.
     /// </summary>
     [RequireComponent(typeof(Rigidbody2D))]
     [RequireComponent(typeof(SpriteRenderer))]
@@ -19,11 +20,14 @@ namespace TumbagPreso.Gameplay
     {
         private static readonly Color[] Palette =
         {
-            new Color(0.90f, 0.30f, 0.30f), new Color(0.30f, 0.60f, 0.95f), new Color(0.35f, 0.80f, 0.40f),
+            new Color(0.55f, 0.85f, 0.25f), new Color(0.30f, 0.60f, 0.95f), new Color(0.20f, 0.65f, 0.35f),
             new Color(0.95f, 0.75f, 0.20f), new Color(0.70f, 0.40f, 0.90f), new Color(0.95f, 0.55f, 0.75f),
             new Color(0.25f, 0.80f, 0.75f), new Color(0.95f, 0.55f, 0.20f), new Color(0.60f, 0.45f, 0.30f),
             new Color(0.85f, 0.85f, 0.90f)
         };
+
+        /// <summary>The Taya always uses this color; runners use their numbered palette color.</summary>
+        public static readonly Color TayaColor = new Color(0.95f, 0.08f, 0.08f);
 
         /// <summary>Every spawned player on this peer.</summary>
         public static readonly List<PlayerController> All = new List<PlayerController>();
@@ -46,11 +50,17 @@ namespace TumbagPreso.Gameplay
         /// <summary>1-10, assigned by the server. 0 = not assigned yet.</summary>
         public NetworkVariable<int> PlayerNumber = new NetworkVariable<int>(0);
 
+        /// <summary>None in the lobby; Taya or Runner after the can has chosen. Written by the server only.</summary>
+        public NetworkVariable<PlayerRole> Role = new NetworkVariable<PlayerRole>(PlayerRole.None);
+
         /// <summary>Server-written movement speed (speed bonuses are added here in later phases).</summary>
         public NetworkVariable<float> MoveSpeed = new NetworkVariable<float>(5f);
 
         /// <summary>Server-written. While true the player stands still (used in the lobby).</summary>
         public NetworkVariable<bool> MovementLocked = new NetworkVariable<bool>(false);
+
+        /// <summary>Points earned by hitting the can. Written by the server only.</summary>
+        public NetworkVariable<int> Points = new NetworkVariable<int>(0);
 
         [SerializeField] private float baseMoveSpeed = 5f;
 
@@ -76,8 +86,9 @@ namespace TumbagPreso.Gameplay
                 MoveSpeed.Value = baseMoveSpeed;
             }
 
-            PlayerNumber.OnValueChanged += OnPlayerNumberChanged;
-            ApplyAppearance(PlayerNumber.Value);
+            PlayerNumber.OnValueChanged += OnAppearanceValueChanged;
+            Role.OnValueChanged += OnRoleChanged;
+            ApplyAppearance();
             gameObject.name = "Player_" + OwnerClientId;
 
             if (!All.Contains(this)) All.Add(this);
@@ -86,10 +97,13 @@ namespace TumbagPreso.Gameplay
 
         public override void OnNetworkDespawn()
         {
-            PlayerNumber.OnValueChanged -= OnPlayerNumberChanged;
+            PlayerNumber.OnValueChanged -= OnAppearanceValueChanged;
+            Role.OnValueChanged -= OnRoleChanged;
             All.Remove(this);
             Despawned?.Invoke(this);
         }
+
+        // ---------------- Server-side control ----------------
 
         /// <summary>Server only. Locks or unlocks movement (the player is also stopped immediately when locked).</summary>
         public void SetMovementLocked(bool locked)
@@ -99,16 +113,67 @@ namespace TumbagPreso.Gameplay
             if (locked) serverMoveInput = Vector2.zero;
         }
 
-        private void OnPlayerNumberChanged(int previous, int current)
+        /// <summary>Server only. Sets the role for everyone.</summary>
+        public void ServerSetRole(PlayerRole role)
         {
-            ApplyAppearance(current);
+            if (!IsServer) return;
+            Role.Value = role;
         }
 
-        private void ApplyAppearance(int number)
+        /// <summary>Server only. Instantly moves the player (no interpolation glide on clients).</summary>
+        public void ServerTeleport(Vector2 position)
         {
-            render.color = GetColor(number);
-            if (numberLabel != null) numberLabel.text = number > 0 ? number.ToString() : string.Empty;
+            if (!IsServer) return;
+
+            serverMoveInput = Vector2.zero;
+            body.linearVelocity = Vector2.zero;
+            body.position = position;
+            transform.position = position;
+            GetComponent<NetworkTransform>().Teleport(position, transform.rotation, transform.localScale);
         }
+
+        /// <summary>Server only. Adds can points and the speed bonus for a validated hit.</summary>
+        public void ServerAwardHit(int pointsAwarded, float speedBonus)
+        {
+            if (!IsServer) return;
+            Points.Value += pointsAwarded;
+            MoveSpeed.Value += speedBonus;
+        }
+
+        /// <summary>Server only. Resets points and speed at the start of a round.</summary>
+        public void ServerResetStats()
+        {
+            if (!IsServer) return;
+            Points.Value = 0;
+            MoveSpeed.Value = baseMoveSpeed;
+        }
+
+        // ---------------- Appearance ----------------
+
+        private void OnAppearanceValueChanged(int previous, int current)
+        {
+            ApplyAppearance();
+        }
+
+        private void OnRoleChanged(PlayerRole previous, PlayerRole current)
+        {
+            ApplyAppearance();
+        }
+
+        private void ApplyAppearance()
+        {
+            int number = PlayerNumber.Value;
+            bool taya = Role.Value == PlayerRole.Taya;
+
+            render.color = taya ? TayaColor : GetColor(number);
+            if (numberLabel != null)
+            {
+                numberLabel.text = number <= 0 ? string.Empty : (taya ? "TAYA " + number : number.ToString());
+                numberLabel.color = taya ? new Color(1f, 0.9f, 0.2f) : Color.white;
+            }
+        }
+
+        // ---------------- Input / movement ----------------
 
         private void Update()
         {

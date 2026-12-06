@@ -127,6 +127,73 @@ namespace TumbagPreso.EditorTools
             return ui;
         }
 
+        public static AnnouncementUI BuildAnnouncement(Transform parent, bool announceLocalRole)
+        {
+            var holder = new GameObject("Announcement", typeof(RectTransform));
+            holder.transform.SetParent(parent, false);
+            Stretch((RectTransform)holder.transform, 0f, 0f, 0f, 0f);
+
+            Vector2 topC = new Vector2(0.5f, 1f);
+            var panel = NewRect("AnnouncementPanel", (RectTransform)holder.transform, topC, topC, new Vector2(0f, -15f), new Vector2(1500f, 150f));
+            AddImage(panel, new Color(0.03f, 0.04f, 0.07f, 0.94f)).raycastTarget = false;
+
+            var textRt = NewRect("AnnouncementText", panel, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+            Stretch(textRt, 20f, 10f, 20f, 10f);
+            TextMeshProUGUI text = AddText(textRt, string.Empty, 76f, Gold, TextAlignmentOptions.Center, FontStyles.Bold);
+            text.enableAutoSizing = true;
+            text.fontSizeMin = 36f;
+            text.fontSizeMax = 76f;
+
+            var ui = holder.AddComponent<AnnouncementUI>();
+            var so = new SerializedObject(ui);
+            so.FindProperty("panel").objectReferenceValue = panel.gameObject;
+            so.FindProperty("text").objectReferenceValue = text;
+            so.FindProperty("announceLocalRole").boolValue = announceLocalRole;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            panel.gameObject.SetActive(false);
+            return ui;
+        }
+
+        public static GameObject BuildArenaCanvas()
+        {
+            var canvasGo = new GameObject("ArenaCanvas");
+            var canvas = canvasGo.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            var scaler = canvasGo.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920f, 1080f);
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+            scaler.matchWidthOrHeight = 0.5f;
+            BuildAnnouncement(canvasGo.transform, true);
+            return canvasGo;
+        }
+
+        public static GameUI BuildGameHud(Transform parent)
+        {
+            var holder = new GameObject("GameHud", typeof(RectTransform));
+            holder.transform.SetParent(parent, false);
+            var holderRt = (RectTransform)holder.transform;
+            Stretch(holderRt, 0f, 0f, 0f, 0f);
+
+            Vector2 botL = new Vector2(0f, 0f);
+            Vector2 botC = new Vector2(0.5f, 0f);
+
+            TextMeshProUGUI stats = AddText(NewRect("StatsText", holderRt, botL, botL, new Vector2(30f, 25f), new Vector2(1300f, 50f)),
+                string.Empty, 36f, Color.white, TextAlignmentOptions.MidlineLeft, FontStyles.Bold);
+            TextMeshProUGUI aim = AddText(NewRect("AimText", holderRt, botC, botC, new Vector2(0f, 130f), new Vector2(900f, 90f)),
+                string.Empty, 64f, Gold, TextAlignmentOptions.Center, FontStyles.Bold);
+            TextMeshProUGUI hint = AddText(NewRect("HintText", holderRt, botC, botC, new Vector2(0f, 75f), new Vector2(1500f, 50f)),
+                string.Empty, 32f, Soft, TextAlignmentOptions.Center);
+
+            var ui = holder.AddComponent<GameUI>();
+            var so = new SerializedObject(ui);
+            so.FindProperty("statsText").objectReferenceValue = stats;
+            so.FindProperty("aimText").objectReferenceValue = aim;
+            so.FindProperty("hintText").objectReferenceValue = hint;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            return ui;
+        }
+
         // ---------------- helpers ----------------
 
         private static RectTransform NewRect(string name, Transform parent, Vector2 anchor, Vector2 pivot, Vector2 pos, Vector2 size)

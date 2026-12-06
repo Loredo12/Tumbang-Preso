@@ -16,12 +16,22 @@ namespace TumbagPreso.Multiplayer
     public class NetworkManagerSetup : MonoBehaviour
     {
         public const int MaxPlayers = 10;
+
+        /// <summary>Players needed before START GAME unlocks. 10 by default; lower it only for solo testing.</summary>
+        public static int RequiredPlayers
+        {
+            get { return Instance != null ? Mathf.Clamp(Instance.requiredPlayers, 1, MaxPlayers) : MaxPlayers; }
+        }
         public static NetworkManagerSetup Instance { get; private set; }
 
         [SerializeField] private string address = "127.0.0.1";
         [SerializeField] private ushort port = 7777;
         [SerializeField] private float spawnRadius = 4f;
         [SerializeField] private bool showDebugPanel = true;
+        [SerializeField] private GameObject gameManagerPrefab;
+
+        [Header("Testing (leave at 10 for the real game)")]
+        [SerializeField, Range(1, 10)] private int requiredPlayers = 10;
 
         private NetworkManager networkManager;
         private UnityTransport transport;
@@ -54,6 +64,7 @@ namespace TumbagPreso.Multiplayer
             networkManager.OnClientConnectedCallback += OnClientConnected;
             networkManager.OnClientDisconnectCallback += OnClientDisconnected;
             networkManager.OnServerStopped += OnServerStopped;
+            networkManager.OnServerStarted += OnServerStarted;
         }
 
         private void OnDestroy()
@@ -63,6 +74,7 @@ namespace TumbagPreso.Multiplayer
             networkManager.OnClientConnectedCallback -= OnClientConnected;
             networkManager.OnClientDisconnectCallback -= OnClientDisconnected;
             networkManager.OnServerStopped -= OnServerStopped;
+            networkManager.OnServerStarted -= OnServerStarted;
         }
 
         // ---------------- Server-side slot / approval logic ----------------
@@ -70,6 +82,15 @@ namespace TumbagPreso.Multiplayer
         private void ApproveConnection(NetworkManager.ConnectionApprovalRequest request, NetworkManager.ConnectionApprovalResponse response)
         {
             ulong clientId = request.ClientNetworkId;
+            GameManager gameManager = GameManager.Instance;
+            if (gameManager != null && gameManager.Phase.Value != GamePhase.Lobby && !slotByClient.ContainsKey(clientId))
+            {
+                response.Approved = false;
+                response.CreatePlayerObject = false;
+                response.Reason = "Game already in progress.";
+                return;
+            }
+
             int slot = GetOrAssignSlot(clientId);
 
             if (slot < 0)
@@ -136,6 +157,14 @@ namespace TumbagPreso.Multiplayer
                 string reason = networkManager.DisconnectReason;
                 status = string.IsNullOrEmpty(reason) ? "Disconnected" : "Disconnected: " + reason;
             }
+        }
+
+        private void OnServerStarted()
+        {
+            // The GameManager is a network object spawned by the server so it survives scene changes.
+            if (gameManagerPrefab == null || GameManager.Instance != null) return;
+            GameObject go = Instantiate(gameManagerPrefab);
+            go.GetComponent<NetworkObject>().Spawn(false);
         }
 
         private void OnServerStopped(bool wasHost)

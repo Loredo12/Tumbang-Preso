@@ -45,6 +45,27 @@ namespace TumbagPreso.Configuration
             new CanDefinition(CanType.Diamond, "Diamond Can", new Color(0.20f, 0.95f, 1.00f), 50)
         };
 
+        [Header("Aiming and throwing")]
+        [SerializeField] private float initialAimSeconds = 5f;
+        [SerializeField] private float aimReductionPerMinute = 1f;
+        [SerializeField] private float minAimSeconds = 1f;
+        [SerializeField] private float throwSpeed = 14f;
+
+        [Header("Round")]
+        [SerializeField] private CanType roundCanType = CanType.Normal;
+        [SerializeField] private float speedBonusPerHit = 0.5f;
+
+        public float ThrowSpeed { get { return throwSpeed; } }
+        public float SpeedBonusPerHit { get { return speedBonusPerHit; } }
+        public CanType RoundCanType { get { return roundCanType; } }
+
+        /// <summary>Aiming time for a given elapsed round time: 5s, then one second less every full minute, never below 1s.</summary>
+        public float GetAimSeconds(double elapsedSeconds)
+        {
+            float minutes = Mathf.Floor((float)(elapsedSeconds / 60.0));
+            return Mathf.Max(minAimSeconds, initialAimSeconds - minutes * aimReductionPerMinute);
+        }
+
         public CanDefinition GetCan(CanType type)
         {
             foreach (CanDefinition def in cans)

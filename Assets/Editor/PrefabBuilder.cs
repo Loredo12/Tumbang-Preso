@@ -105,6 +105,21 @@ namespace TumbagPreso.EditorTools
             nrb.UseRigidBodyForMotion = true;
 
             go.AddComponent<PlayerController>();
+            go.AddComponent<ThrowingSystem>();
+
+            // Aim indicator: only shown to the owning player while aiming
+            var aimPivot = new GameObject("AimPivot");
+            aimPivot.transform.SetParent(go.transform, false);
+            var aimBar = new GameObject("AimBar");
+            aimBar.transform.SetParent(aimPivot.transform, false);
+            aimBar.transform.localPosition = new Vector3(2.5f, 0f, 0f);
+            aimBar.transform.localScale = new Vector3(4f, 0.08f, 1f);
+            var aimRender = aimBar.AddComponent<SpriteRenderer>();
+            aimRender.sprite = square;
+            aimRender.color = new Color(1f, 0.9f, 0.2f, 0.85f);
+            aimRender.sortingLayerName = GameLayers.SortEffects;
+            aimRender.sortingOrder = 1;
+            aimPivot.SetActive(false);
 
             // Player number shown above the square (world-space TextMeshPro, no collider).
             var labelGo = new GameObject("NumberLabel");
@@ -118,7 +133,7 @@ namespace TumbagPreso.EditorTools
             label.color = Color.white;
             label.sortingLayerID = SortingLayer.NameToID(GameLayers.SortPlayers);
             label.sortingOrder = 20;
-            label.rectTransform.sizeDelta = new Vector2(3f, 1f);
+            label.rectTransform.sizeDelta = new Vector2(5f, 1f);
 
             return SavePrefab(go, PlayerPrefabPath);
         }
@@ -186,7 +201,22 @@ namespace TumbagPreso.EditorTools
             var nrb = go.AddComponent<NetworkRigidbody2D>();
             nrb.UseRigidBodyForMotion = true;
 
+            go.AddComponent<SlipperController>();
+
             return SavePrefab(go, "Assets/Prefabs/Slipper.prefab");
+        }
+
+        public static GameObject BuildGameManagerPrefab()
+        {
+            Directory.CreateDirectory("Assets/Prefabs");
+            var go = new GameObject("GameManager");
+            go.AddComponent<NetworkObject>();
+            var gm = go.AddComponent<GameManager>();
+            var gmSo = new SerializedObject(gm);
+            gmSo.FindProperty("settings").objectReferenceValue = EnsureGameSettings();
+            gmSo.FindProperty("slipperPrefab").objectReferenceValue = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Slipper.prefab");
+            gmSo.ApplyModifiedPropertiesWithoutUndo();
+            return SavePrefab(go, "Assets/Prefabs/GameManager.prefab");
         }
 
         public static NetworkPrefabsList BuildNetworkPrefabsList(params GameObject[] prefabs)

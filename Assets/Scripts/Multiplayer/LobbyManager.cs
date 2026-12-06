@@ -6,23 +6,23 @@ using UnityEngine;
 namespace TumbagPreso.Multiplayer
 {
     /// <summary>
-    /// Scene-placed network object for the lobby. The server freezes lobby players in their circle slots,
-    /// validates START GAME (host only, exactly 10 players) and broadcasts lobby notifications.
+    /// Scene-placed network object for the lobby. The server freezes lobby players in their circle slots
+    /// and validates START GAME (host only, exactly 10 players) before handing over to the GameManager.
     /// Player count / list are derived from the synchronized player objects, so every peer sees the same data.
     /// </summary>
     public class LobbyManager : NetworkBehaviour
     {
         public static LobbyManager Instance { get; private set; }
-        public const int RequiredPlayers = NetworkManagerSetup.MaxPlayers;
+        public static int RequiredPlayers { get { return NetworkManagerSetup.RequiredPlayers; } }
 
         /// <summary>Raised on every peer when the server sends a lobby notification.</summary>
         public event Action<string> NotificationReceived;
 
-        /// <summary>Server only. Raised after START GAME has been validated (Phase 4 hooks the can spin in here).</summary>
+        /// <summary>Server only. Raised after START GAME has been validated and the game flow has begun.</summary>
         public event Action StartGameAccepted;
 
-        public int PlayerCount => PlayerController.All.Count;
-        public bool HasEnoughPlayers => PlayerCount >= RequiredPlayers;
+        public int PlayerCount { get { return PlayerController.All.Count; } }
+        public bool HasEnoughPlayers { get { return PlayerCount >= RequiredPlayers; } }
 
         public override void OnNetworkSpawn()
         {
@@ -45,7 +45,7 @@ namespace TumbagPreso.Multiplayer
             player.SetMovementLocked(true);
         }
 
-        /// <summary>Server only (host). Validates the request on the server before accepting it.</summary>
+        /// <summary>Server only (host). Validates the request on the server, then the GameManager starts the can spin.</summary>
         public bool TryStartGame(out string error)
         {
             error = null;
@@ -54,19 +54,22 @@ namespace TumbagPreso.Multiplayer
                 error = "Only the host can start the game.";
                 return false;
             }
-            if (!HasEnoughPlayers)
+
+            GameManager gameManager = GameManager.Instance;
+            if (gameManager == null)
             {
-                error = "Cannot start yet: " + PlayerCount + "/" + RequiredPlayers + " players joined.";
+                error = "The game manager is not ready yet.";
                 return false;
             }
 
+            if (!gameManager.ServerBeginGame(out error)) return false;
+
             StartGameAccepted?.Invoke();
-            NotifyRpc("START GAME accepted - all " + RequiredPlayers + " players are ready! (Taya selection comes in Phase 4)");
             return true;
         }
 
         [Rpc(SendTo.ClientsAndHost)]
-        private void NotifyRpc(string message)
+        public void NotifyRpc(string message)
         {
             NotificationReceived?.Invoke(message);
         }
