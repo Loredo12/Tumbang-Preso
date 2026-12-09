@@ -3,6 +3,48 @@ using UnityEngine.SceneManagement;
 
 public class MainMenu : MonoBehaviour
 {
+    [Header("Quit Confirmation Panel")]
+    [SerializeField] private GameObject quitConfirmPanel;
+
+    private void Start()
+    {
+        // Ensures the panel starts hidden when the game opens
+        if (quitConfirmPanel != null)
+        {
+            quitConfirmPanel.SetActive(false);
+        }
+    }
+
+    // 1. Assign this to your Main Menu "Quit" button
+    public void OpenQuitConfirmation()
+    {
+        if (quitConfirmPanel != null)
+        {
+            quitConfirmPanel.SetActive(true);
+        }
+    }
+
+    // 2. Assign this to the "No" button inside the panel
+    public void CloseQuitConfirmation()
+    {
+        if (quitConfirmPanel != null)
+        {
+            quitConfirmPanel.SetActive(false);
+        }
+    }
+
+    // 3. Assign this to the "Yes" button inside the panel
+    public void QuitGame()
+    {
+        Debug.Log("Game is exiting...");
+
+#if UNITY_EDITOR
+        UnityEditor.EditorApplication.isPlaying = false;
+#else
+        Application.Quit();
+#endif
+    }
+
     public void StartGame()
     {
         SceneManager.LoadSceneAsync(0);
@@ -11,11 +53,6 @@ public class MainMenu : MonoBehaviour
     public void HowToPlay()
     {
         SceneManager.LoadSceneAsync(10);
-    }
-
-    public void QuitGame()
-    {
-        Application.Quit();
     }
 
     public void Profile()
