@@ -231,6 +231,7 @@ RectTransform:
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 581210610}
+  - {fileID: 807674265}
   m_Father: {fileID: 357403287}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
@@ -695,8 +696,7 @@ RectTransform:
   m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
-  m_Children:
-  - {fileID: 807674265}
+  m_Children: []
   m_Father: {fileID: 244658860}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 0.03333342}
@@ -942,12 +942,12 @@ RectTransform:
   m_Children:
   - {fileID: 2040668596}
   - {fileID: 1389136257}
-  m_Father: {fileID: 581210610}
+  m_Father: {fileID: 244658860}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 0}
   m_AnchorMax: {x: 1, y: 1}
-  m_AnchoredPosition: {x: -49331.387, y: -27717.297}
-  m_SizeDelta: {x: 0.000061035156, y: 0.0000038146973}
+  m_AnchoredPosition: {x: -49331.387, y: -27717.299}
+  m_SizeDelta: {x: 0.000061035156, y: 0}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &807674266
 MonoBehaviour:
