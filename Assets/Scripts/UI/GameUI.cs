@@ -149,6 +149,29 @@ namespace TumbagPreso.UI
             if (canText != null) canText.text = def.displayName.ToUpper() + "\n" + def.points + " POINTS PER HIT";
         }
 
+        private static CanState? GetCanState()
+        {
+            ArenaLayout layout = ArenaLayout.Instance;
+            if (layout == null) return null;
+            foreach (CanController c in layout.Cans)
+                if (c != null && c.IsSpawned && c.IsActiveTarget.Value) return c.State.Value;
+            return null;
+        }
+
+        private static string CanStatusLabel(CanState? state)
+        {
+            if (state == CanState.Knocked) return "CAN DOWN - PUT IT BACK";
+            if (state == CanState.Carried) return "CARRYING THE CAN BACK";
+            return "CAN STANDING";
+        }
+
+        private static string TayaHint(CanState? state)
+        {
+            if (state == CanState.Knocked) return "The can was knocked down! Walk into it to pick it up, then carry it back to its spot.";
+            if (state == CanState.Carried) return "Carry the can back to its spot. You cannot tag until it is standing again.";
+            return "Touch a runner who just picked up their slipper and is still outside the line to eliminate them!";
+        }
+
         private void RefreshTayaStatus()
         {
             if (tayaStatusText == null) return;
@@ -162,8 +185,9 @@ namespace TumbagPreso.UI
             }
 
             TayaController controller = taya.GetComponent<TayaController>();
-            bool armed = controller != null && controller.IsArmed.Value;
-            tayaStatusText.text = "TAYA: PLAYER " + taya.PlayerNumber.Value + "\n" + (armed ? "HOLDING A SLIPPER" : "NO SLIPPER") + "\nTAGS: " + taya.TagEliminations.Value;
+            CanState? canState = GetCanState();
+            bool armed = canState == null || canState == CanState.Standing; // true = the Taya is allowed to tag
+            tayaStatusText.text = "TAYA: PLAYER " + taya.PlayerNumber.Value + "\n" + CanStatusLabel(canState) + "\nTAGS: " + taya.TagEliminations.Value;
             tayaStatusText.color = armed ? DangerColor : SoftColor;
         }
 
@@ -190,11 +214,9 @@ namespace TumbagPreso.UI
             if (local.Role.Value == PlayerRole.Taya)
             {
                 TayaController tayaController = local.GetComponent<TayaController>();
-                bool armed = tayaController != null && tayaController.IsArmed.Value;
+                CanState? canState = GetCanState();
                 statsText.text = "ROLE: TAYA     " + speed + "     TAGS: " + local.TagEliminations.Value + "     COINS: " + local.Coins.Value;
-                hintText.text = armed
-                    ? "You hold a slipper - touch the runners to eliminate them!"
-                    : "Walk over a slipper lying on the field to pick it up. You cannot tag without one.";
+                hintText.text = TayaHint(canState);
                 return;
             }
 

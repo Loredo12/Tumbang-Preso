@@ -92,7 +92,7 @@ namespace TumbagPreso.Gameplay
             if (gm == null || gm.Phase.Value != GamePhase.InRound) return;
 
             if (player.Role.Value == PlayerRole.Runner) RunnerTick(gm);
-            else if (player.Role.Value == PlayerRole.Taya) TayaTick(gm);
+            // The Taya cannot pick up slippers (TayaTick is intentionally not called).
         }
 
         private void RunnerTick(GameManager gm)
