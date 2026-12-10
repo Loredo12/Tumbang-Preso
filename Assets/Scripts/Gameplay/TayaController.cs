@@ -4,7 +4,7 @@ using UnityEngine;
 namespace TumbagPreso.Gameplay
 {
     /// <summary>
-    /// The Taya's catching rules. The Taya can only tag while holding a slipper; touching a runner then eliminates them.
+    /// The Taya's catching rules. The Taya does not need a slipper to tag: touching a runner who is exposed eliminates them.
     /// Entirely server-decided from player positions, so clients cannot fake a tag. A slipper icon shows everyone
     /// when the Taya is armed.
     /// </summary>
@@ -71,7 +71,9 @@ namespace TumbagPreso.Gameplay
             GameManager gm = GameManager.Instance;
             if (gm == null || gm.Phase.Value != GamePhase.InRound) return;
             if (player.Role.Value != PlayerRole.Taya) return;
-            if (!IsArmed.Value) return; // no slipper in hand: tagging is impossible
+            ServerHandleCan();
+            ServerCloseExposureInSafeZone();
+            if (!IsCanStanding()) return; // the can was knocked down: no tagging until the Taya has put it back
 
             float radius = gm.Settings.TagRadius;
             foreach (PlayerController runner in PlayerController.All)
@@ -83,6 +85,52 @@ namespace TumbagPreso.Gameplay
                     runner.ServerEliminate(EliminationReason.Tagged); // can only succeed once per runner
             }
         }
+        private const float CanPickupReach = 1.05f; // the Taya picks up a knocked-down can when this close
+
+        private CanController ActiveCan()
+        {
+            ArenaLayout layout = ArenaLayout.Instance;
+            if (layout == null) return null;
+            foreach (CanController c in layout.Cans)
+                if (c != null && c.IsSpawned && c.IsActiveTarget.Value) return c;
+            return null;
+        }
+
+        private bool IsCanStanding()
+        {
+            CanController c = ActiveCan();
+            return c == null || c.IsStanding;
+        }
+
+        /// <summary>The Taya picks up a knocked-down can by walking into it, then carries it back to its spot.</summary>
+        private void ServerHandleCan()
+        {
+            CanController c = ActiveCan();
+            if (c == null || c.State.Value != CanState.Knocked) return;
+            Vector2 d = c.transform.position - transform.position;
+            if (Mathf.Abs(d.x) <= CanPickupReach && Mathf.Abs(d.y) <= CanPickupReach) c.ServerPickUpBy(transform);
+        }
+
+        /// <summary>A runner on the throwing line or behind it (the home side) is safe.</summary>
+        private bool IsInSafeZone(PlayerController runner)
+        {
+            ArenaLayout layout = ArenaLayout.Instance;
+            if (layout == null || layout.ThrowingLine == null) return false;
+            Vector2 pos = runner.transform.position;
+            return layout.IsNearThrowingLine(pos, SafeLineMargin) || pos.y <= layout.ThrowingLine.position.y;
+        }
+
+        /// <summary>Once a runner is back on the line or in the safe zone they cannot be tagged until they throw and pick up again.</summary>
+        private void ServerCloseExposureInSafeZone()
+        {
+            foreach (PlayerController runner in PlayerController.All)
+            {
+                if (runner.Role.Value != PlayerRole.Runner || runner.IsEliminated.Value) continue;
+                ThrowingSystem throwing = runner.GetComponent<ThrowingSystem>();
+                if (throwing != null && throwing.ServerExposed && IsInSafeZone(runner)) throwing.ServerCloseExposure();
+            }
+        }
+
         private const float SafeLineMargin = 0.4f; // a runner whose square touches the throwing line counts as on it
 
         /// <summary>
@@ -94,7 +142,7 @@ namespace TumbagPreso.Gameplay
         private bool CanBeTagged(PlayerController runner)
         {
             ThrowingSystem throwing = runner.GetComponent<ThrowingSystem>();
-            if (throwing == null || !throwing.ServerHasThrown || !throwing.HasSlipper.Value) return false;
+            if (throwing == null || !throwing.ServerExposed || !throwing.HasSlipper.Value) return false;
 
             ArenaLayout layout = ArenaLayout.Instance;
             if (layout == null || layout.ThrowingLine == null) return true;

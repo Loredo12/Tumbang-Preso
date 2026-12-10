@@ -73,6 +73,7 @@ namespace TumbagPreso.Gameplay
             slipper = newSlipper;
             slipper.ServerAttachTo(player);
             HasSlipper.Value = true;
+            ServerExposed = ServerHasThrown; // picking the slipper up again after a throw opens the tag window
             IsAiming.Value = false;
         }
 
@@ -82,11 +83,24 @@ namespace TumbagPreso.Gameplay
         /// <summary>Server only. True once this runner has thrown the slipper at least once this round. Used by the tag rules.</summary>
         public bool ServerHasThrown { get; private set; }
 
+        /// <summary>
+        /// Server only. True from the moment the runner picks their slipper up again after a throw until they get back to the
+        /// throwing line / safe zone (or throw again). Only an exposed runner can be tagged.
+        /// </summary>
+        public bool ServerExposed { get; private set; }
+
+        /// <summary>Server only. The runner is safe again (reached the line or the safe zone).</summary>
+        public void ServerCloseExposure()
+        {
+            if (IsServer) ServerExposed = false;
+        }
+
         /// <summary>Server only. Clears the slipper and aiming state (new round or back in the lobby).</summary>
         public void ServerResetState()
         {
             if (!IsServer) return;
             ServerHasThrown = false;
+            ServerExposed = false;
             slipper = null;
             HasSlipper.Value = false;
             IsAiming.Value = false;
@@ -152,6 +166,7 @@ namespace TumbagPreso.Gameplay
             IsAiming.Value = false;
             HasSlipper.Value = false;
             ServerHasThrown = true;
+            ServerExposed = false;
             slipper.ServerLaunch(transform.position, direction, speed, player);
             PickupSystem pickup = GetComponent<PickupSystem>();
             if (pickup != null) pickup.ServerOnThrown();

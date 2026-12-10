@@ -353,6 +353,7 @@ namespace TumbagPreso.Gameplay
             foreach (CanController can in layout.Cans)
             {
                 if (can == null) continue;
+                can.ServerResetState();
                 bool active = can.ConfiguredType == type;
                 can.ServerSetActiveTarget(active);
                 if (active) can.ServerMoveTo(layout.CanSpawn);
