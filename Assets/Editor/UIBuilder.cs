@@ -194,6 +194,18 @@ namespace TumbagPreso.EditorTools
             return ui;
         }
 
+        public static void AddTimerToHud(GameUI ui)
+        {
+            var so = new SerializedObject(ui);
+            if (so.FindProperty("timerText").objectReferenceValue != null) return;
+
+            Vector2 topR = new Vector2(1f, 1f);
+            TextMeshProUGUI timer = AddText(NewRect("TimerText", (RectTransform)ui.transform, topR, topR, new Vector2(-30f, -175f), new Vector2(520f, 90f)),
+                string.Empty, 64f, Color.white, TextAlignmentOptions.MidlineRight, FontStyles.Bold);
+            so.FindProperty("timerText").objectReferenceValue = timer;
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
         // ---------------- helpers ----------------
 
         private static RectTransform NewRect(string name, Transform parent, Vector2 anchor, Vector2 pivot, Vector2 pos, Vector2 size)

@@ -25,3 +25,13 @@ MonoBehaviour:
     displayName: Diamond Can
     color: {r: 0.2, g: 0.95, b: 1, a: 1}
     points: 50
+  initialAimSeconds: 5
+  aimReductionPerMinute: 1
+  minAimSeconds: 1
+  throwSpeed: 14
+  roundCanType: 0
+  speedBonusPerHit: 0.5
+  pickupSeconds: 30
+  pickupRadius: 0.9
+  tagRadius: 0.95
+  roundSeconds: 600

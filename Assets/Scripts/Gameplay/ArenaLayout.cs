@@ -43,6 +43,14 @@ namespace TumbagPreso.Gameplay
         }
 
         /// <summary>True when the point lies inside the throwing-line zone.</summary>
+        /// <summary>True when the point is on the throwing line or within <paramref name="tolerance"/> units of it.</summary>
+        public bool IsNearThrowingLine(Vector2 point, float tolerance)
+        {
+            if (throwLineZone == null) return false;
+            if (throwLineZone.OverlapPoint(point)) return true;
+            return tolerance > 0f && Vector2.Distance(point, throwLineZone.ClosestPoint(point)) <= tolerance;
+        }
+
         public bool IsOnThrowingLine(Vector2 point)
         {
             return throwLineZone != null && throwLineZone.OverlapPoint(point);

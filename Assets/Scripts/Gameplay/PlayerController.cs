@@ -12,7 +12,8 @@ namespace TumbagPreso.Gameplay
     /// <summary>
     /// Server-authoritative 2D movement. The owning client only sends its input direction;
     /// the server clamps it, moves the Rigidbody2D, and NetworkTransform replicates the position.
-    /// Also tracks every spawned player (on every peer), the player's role, and shows the player number above the square.
+    /// Also tracks every spawned player (on every peer), the player's role, points, elimination state,
+    /// and shows the player number above the square.
     /// </summary>
     [RequireComponent(typeof(Rigidbody2D))]
     [RequireComponent(typeof(SpriteRenderer))]
@@ -53,19 +54,37 @@ namespace TumbagPreso.Gameplay
         /// <summary>None in the lobby; Taya or Runner after the can has chosen. Written by the server only.</summary>
         public NetworkVariable<PlayerRole> Role = new NetworkVariable<PlayerRole>(PlayerRole.None);
 
-        /// <summary>Server-written movement speed (speed bonuses are added here in later phases).</summary>
+        /// <summary>Server-written movement speed (speed bonuses are added here).</summary>
         public NetworkVariable<float> MoveSpeed = new NetworkVariable<float>(5f);
 
-        /// <summary>Server-written. While true the player stands still (used in the lobby).</summary>
+        /// <summary>Server-written. While true the player stands still (used in the lobby and when eliminated).</summary>
         public NetworkVariable<bool> MovementLocked = new NetworkVariable<bool>(false);
 
         /// <summary>Points earned by hitting the can. Written by the server only.</summary>
         public NetworkVariable<int> Points = new NetworkVariable<int>(0);
 
+        /// <summary>True once a runner is out for the rest of the round. Written by the server only.</summary>
+        public NetworkVariable<bool> IsEliminated = new NetworkVariable<bool>(false);
+
+        /// <summary>Total coins earned this session (kept between rounds). Written by the server only.</summary>
+        public NetworkVariable<int> Coins = new NetworkVariable<int>(0);
+
+        /// <summary>Coins earned in the last finished round (0 until the round ends). Written by the server only.</summary>
+        public NetworkVariable<int> LastRoundCoins = new NetworkVariable<int>(0);
+
+        /// <summary>Taya only: runners eliminated by a tag this round.</summary>
+        public NetworkVariable<int> TagEliminations = new NetworkVariable<int>(0);
+
+        /// <summary>Taya only: runners eliminated because they did not pick up their slipper in time this round.</summary>
+        public NetworkVariable<int> TimeoutEliminations = new NetworkVariable<int>(0);
+
+        private bool rewardGranted; // server only: the round reward can be paid once
+
         [SerializeField] private float baseMoveSpeed = 5f;
 
         private Rigidbody2D body;
         private SpriteRenderer render;
+        private Collider2D hitCollider;
         private TMP_Text numberLabel;
         private Vector2 serverMoveInput;
         private Vector2 lastSentInput;
@@ -74,6 +93,7 @@ namespace TumbagPreso.Gameplay
         {
             body = GetComponent<Rigidbody2D>();
             render = GetComponent<SpriteRenderer>();
+            hitCollider = GetComponent<Collider2D>();
             numberLabel = GetComponentInChildren<TMP_Text>(true);
         }
 
@@ -88,6 +108,7 @@ namespace TumbagPreso.Gameplay
 
             PlayerNumber.OnValueChanged += OnAppearanceValueChanged;
             Role.OnValueChanged += OnRoleChanged;
+            IsEliminated.OnValueChanged += OnEliminatedChanged;
             ApplyAppearance();
             gameObject.name = "Player_" + OwnerClientId;
 
@@ -99,6 +120,7 @@ namespace TumbagPreso.Gameplay
         {
             PlayerNumber.OnValueChanged -= OnAppearanceValueChanged;
             Role.OnValueChanged -= OnRoleChanged;
+            IsEliminated.OnValueChanged -= OnEliminatedChanged;
             All.Remove(this);
             Despawned?.Invoke(this);
         }
@@ -140,12 +162,83 @@ namespace TumbagPreso.Gameplay
             MoveSpeed.Value += speedBonus;
         }
 
-        /// <summary>Server only. Resets points and speed at the start of a round.</summary>
+        /// <summary>Server only. Resets points, speed and elimination at the start of a round.</summary>
         public void ServerResetStats()
         {
             if (!IsServer) return;
             Points.Value = 0;
             MoveSpeed.Value = baseMoveSpeed;
+            IsEliminated.Value = false;
+            TagEliminations.Value = 0;
+            TimeoutEliminations.Value = 0;
+            LastRoundCoins.Value = 0;
+            rewardGranted = false; // Coins are kept: they add up over rounds
+
+            // Clear the per-round state of the other player systems (slipper in hand, countdowns, the Taya's slipper).
+            ThrowingSystem throwingSystem = GetComponent<ThrowingSystem>();
+            if (throwingSystem != null) throwingSystem.ServerResetState();
+            PickupSystem pickupSystem = GetComponent<PickupSystem>();
+            if (pickupSystem != null) pickupSystem.ServerResetState();
+            TayaController tayaController = GetComponent<TayaController>();
+            if (tayaController != null) tayaController.ServerResetState();
+        }
+
+        /// <summary>
+        /// Server only. Eliminates a runner for the rest of the round. Safe to call many times: only the first call
+        /// has an effect, so a runner can never be eliminated twice.
+        /// </summary>
+        public void ServerEliminate(EliminationReason reason)
+        {
+            if (!IsServer || IsEliminated.Value || Role.Value != PlayerRole.Runner) return;
+
+            GameManager manager = GameManager.Instance;
+            if (manager == null || manager.Phase.Value != GamePhase.InRound) return; // nobody is eliminated once the round is over
+
+            IsEliminated.Value = true;
+            ServerCreditTaya(reason);
+            SetMovementLocked(true);
+
+            ThrowingSystem throwing = GetComponent<ThrowingSystem>();
+            if (throwing != null) throwing.ServerOnEliminated();
+
+            PickupSystem pickup = GetComponent<PickupSystem>();
+            if (pickup != null) pickup.ServerCancelCountdown();
+
+            if (GameManager.Instance != null) GameManager.Instance.ServerOnRunnerEliminated(this, reason);
+        }
+
+        /// <summary>Server only. Back to the lobby: no role, round stats cleared (coins are kept), locked and placed on the lobby slot.</summary>
+        public void ServerResetForLobby(Vector2 lobbyPosition)
+        {
+            if (!IsServer) return;
+            ServerResetStats();
+            Role.Value = PlayerRole.None;
+            SetMovementLocked(true);
+            ServerTeleport(lobbyPosition);
+        }
+
+        // ---------------- Rewards ----------------
+
+        /// <summary>Server only. Pays the end-of-round coins. Only the first call per round has an effect (returns false afterwards).</summary>
+        public bool ServerGrantRoundReward(int coins)
+        {
+            if (!IsServer || rewardGranted) return false;
+            rewardGranted = true;
+            coins = Mathf.Max(0, coins);
+            LastRoundCoins.Value = coins;
+            Coins.Value += coins;
+            return true;
+        }
+
+        private static void ServerCreditTaya(EliminationReason reason)
+        {
+            foreach (PlayerController p in All)
+            {
+                if (p.Role.Value != PlayerRole.Taya) continue;
+                if (reason == EliminationReason.Tagged) p.TagEliminations.Value++;
+                else p.TimeoutEliminations.Value++;
+                return;
+            }
         }
 
         // ---------------- Appearance ----------------
@@ -160,16 +253,29 @@ namespace TumbagPreso.Gameplay
             ApplyAppearance();
         }
 
+        private void OnEliminatedChanged(bool previous, bool current)
+        {
+            ApplyAppearance();
+        }
+
         private void ApplyAppearance()
         {
             int number = PlayerNumber.Value;
             bool taya = Role.Value == PlayerRole.Taya;
+            bool eliminated = IsEliminated.Value;
 
-            render.color = taya ? TayaColor : GetColor(number);
+            Color color = taya ? TayaColor : GetColor(number);
+            if (eliminated) color.a = 0.3f; // eliminated runners fade out
+            render.color = color;
+            if (hitCollider != null) hitCollider.enabled = !eliminated;
+
             if (numberLabel != null)
             {
-                numberLabel.text = number <= 0 ? string.Empty : (taya ? "TAYA " + number : number.ToString());
-                numberLabel.color = taya ? new Color(1f, 0.9f, 0.2f) : Color.white;
+                if (number <= 0) numberLabel.text = string.Empty;
+                else if (eliminated) numberLabel.text = number + "  OUT";
+                else numberLabel.text = taya ? "TAYA " + number : number.ToString();
+
+                numberLabel.color = eliminated ? new Color(0.7f, 0.7f, 0.7f) : (taya ? new Color(1f, 0.9f, 0.2f) : Color.white);
             }
         }
 

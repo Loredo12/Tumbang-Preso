@@ -106,6 +106,20 @@ namespace TumbagPreso.EditorTools
 
             go.AddComponent<PlayerController>();
             go.AddComponent<ThrowingSystem>();
+            go.AddComponent<PickupSystem>();
+            go.AddComponent<TayaController>();
+
+            // Slipper icon shown on the Taya while she holds a slipper
+            var heldIcon = new GameObject("HeldSlipper");
+            heldIcon.transform.SetParent(go.transform, false);
+            heldIcon.transform.localPosition = new Vector3(0.75f, 0.55f, 0f);
+            heldIcon.transform.localScale = new Vector3(0.7f, 0.3f, 1f);
+            var heldRender = heldIcon.AddComponent<SpriteRenderer>();
+            heldRender.sprite = square;
+            heldRender.color = Color.white;
+            heldRender.sortingLayerName = GameLayers.SortPlayers;
+            heldRender.sortingOrder = 12;
+            heldIcon.SetActive(false);
 
             // Aim indicator: only shown to the owning player while aiming
             var aimPivot = new GameObject("AimPivot");

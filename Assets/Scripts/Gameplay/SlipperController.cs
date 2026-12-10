@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Unity.Netcode;
 using Unity.Netcode.Components;
 using UnityEngine;
@@ -12,14 +13,22 @@ namespace TumbagPreso.Gameplay
     }
 
     /// <summary>
-    /// A runner's slipper. Held = hidden with its runner, Flying = 2D projectile (Rigidbody2D simulated by the server and
-    /// replicated by NetworkTransform), Resting = thrown and finished. Only the server detects hits (once per throw).
-    /// PHASE 5 TEST AID: a finished slipper returns to its thrower after a short delay; Phase 6 replaces this with the
-    /// real pickup rules (leave the line, 30 second countdown, Taya retrieval).
+    /// A runner's slipper. Held = hidden in somebody's hands (its runner or the Taya), Flying = 2D projectile simulated
+    /// by the server and replicated by NetworkTransform, Resting = lying on the field where it can be picked up.
+    /// Only the server detects hits (once per throw) and decides what happens when a throw ends.
     /// </summary>
     [RequireComponent(typeof(Rigidbody2D))]
     public class SlipperController : NetworkBehaviour
     {
+        /// <summary>Every spawned slipper on this peer.</summary>
+        public static readonly List<SlipperController> All = new List<SlipperController>();
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            All.Clear();
+        }
+
         public NetworkVariable<SlipperState> State = new NetworkVariable<SlipperState>(SlipperState.Held);
 
         /// <summary>Player number (1-10) of the runner this slipper belongs to.</summary>
@@ -28,17 +37,18 @@ namespace TumbagPreso.Gameplay
         [SerializeField] private float restSpeed = 0.15f;
         [SerializeField] private float restSeconds = 0.4f;
         [SerializeField] private float maxFlightSeconds = 8f;
-        [SerializeField] private bool autoReturnForTesting = true;
-        [SerializeField] private float testReturnDelay = 2f;
 
         private Rigidbody2D body;
         private Collider2D hitCollider;
         private SpriteRenderer render;
-        private PlayerController thrower;
+        private PlayerController owner;   // the runner this slipper belongs to
+        private PlayerController holder;  // whoever holds it right now (the runner or the Taya)
         private bool hitRegistered;
         private float throwTime;
         private float restTimer;
-        private float returnAt;
+
+        public PlayerController Owner { get { return owner; } }
+        public PlayerController Holder { get { return holder; } }
 
         private void Awake()
         {
@@ -49,12 +59,14 @@ namespace TumbagPreso.Gameplay
 
         public override void OnNetworkSpawn()
         {
+            if (!All.Contains(this)) All.Add(this);
             State.OnValueChanged += OnStateChanged;
             ApplyState(State.Value);
         }
 
         public override void OnNetworkDespawn()
         {
+            All.Remove(this);
             State.OnValueChanged -= OnStateChanged;
         }
 
@@ -72,19 +84,24 @@ namespace TumbagPreso.Gameplay
 
         // ---------------- Server control ----------------
 
-        /// <summary>Server only. Puts the slipper back in the runner's hands (hidden, no physics).</summary>
-        public void ServerAttachTo(PlayerController holder)
+        /// <summary>Server only. Puts the slipper in somebody's hands (hidden, no physics). The first runner to hold it becomes its owner.</summary>
+        public void ServerAttachTo(PlayerController newHolder)
         {
-            if (!IsServer || holder == null) return;
+            if (!IsServer || newHolder == null) return;
 
-            thrower = holder;
-            ThrowerNumber.Value = holder.PlayerNumber.Value;
+            if (owner == null && newHolder.Role.Value == PlayerRole.Runner)
+            {
+                owner = newHolder;
+                ThrowerNumber.Value = newHolder.PlayerNumber.Value;
+            }
+
+            holder = newHolder;
             State.Value = SlipperState.Held;
 
             body.bodyType = RigidbodyType2D.Kinematic;
             body.linearVelocity = Vector2.zero;
             body.angularVelocity = 0f;
-            MoveTo(holder.transform.position, 0f);
+            MoveTo(newHolder.transform.position, 0f);
         }
 
         /// <summary>Server only. Launches the slipper as a 2D projectile from the thrower in the given direction.</summary>
@@ -92,7 +109,8 @@ namespace TumbagPreso.Gameplay
         {
             if (!IsServer) return;
 
-            thrower = by;
+            owner = by;
+            holder = null;
             ThrowerNumber.Value = by.PlayerNumber.Value;
             hitRegistered = false;
             throwTime = Time.time;
@@ -108,6 +126,15 @@ namespace TumbagPreso.Gameplay
             State.Value = SlipperState.Flying;
         }
 
+        /// <summary>Server only. The round is over: stop the slipper where it is (no pickup countdown is started).</summary>
+        public void ServerFreeze()
+        {
+            if (!IsServer) return;
+            body.linearVelocity = Vector2.zero;
+            body.angularVelocity = 0f;
+            if (State.Value == SlipperState.Flying) State.Value = SlipperState.Resting;
+        }
+
         private void MoveTo(Vector2 position, float angle)
         {
             body.position = position;
@@ -119,32 +146,22 @@ namespace TumbagPreso.Gameplay
 
         private void FixedUpdate()
         {
-            if (!IsServer || !IsSpawned) return;
+            if (!IsServer || !IsSpawned || State.Value != SlipperState.Flying) return;
 
-            switch (State.Value)
-            {
-                case SlipperState.Flying:
-                    if (body.linearVelocity.magnitude < restSpeed) restTimer += Time.fixedDeltaTime;
-                    else restTimer = 0f;
-                    if (restTimer >= restSeconds || Time.time - throwTime > maxFlightSeconds) Finish();
-                    break;
+            if (body.linearVelocity.magnitude < restSpeed) restTimer += Time.fixedDeltaTime;
+            else restTimer = 0f;
 
-                case SlipperState.Resting:
-                    if (autoReturnForTesting && thrower != null && Time.time >= returnAt) ReturnToThrower();
-                    break;
-            }
+            if (restTimer >= restSeconds || Time.time - throwTime > maxFlightSeconds) Finish(false);
         }
 
-        private void Finish()
+        /// <summary>The throw is over. A miss starts the runner's pickup countdown; a hit does not.</summary>
+        private void Finish(bool hitTheCan)
         {
             State.Value = SlipperState.Resting;
-            returnAt = Time.time + testReturnDelay;
-        }
+            if (hitTheCan || owner == null) return;
 
-        private void ReturnToThrower()
-        {
-            ThrowingSystem system = thrower.GetComponent<ThrowingSystem>();
-            if (system != null && system.IsSpawned) system.ServerGiveSlipper(this);
+            PickupSystem pickup = owner.GetComponent<PickupSystem>();
+            if (pickup != null) pickup.ServerStartPickupCountdown();
         }
 
         private void OnCollisionEnter2D(Collision2D other)
@@ -155,10 +172,10 @@ namespace TumbagPreso.Gameplay
             if (can == null) return;
 
             // The server validates the hit; each throw can score only once.
-            if (can.ServerRegisterHit(thrower))
+            if (can.ServerRegisterHit(owner))
             {
                 hitRegistered = true;
-                Finish();
+                Finish(true);
             }
         }
     }

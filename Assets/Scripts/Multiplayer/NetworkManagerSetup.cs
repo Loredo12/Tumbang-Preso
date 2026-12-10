@@ -37,6 +37,7 @@ namespace TumbagPreso.Multiplayer
         private UnityTransport transport;
         private readonly Dictionary<ulong, int> slotByClient = new Dictionary<ulong, int>();
         private string status = "Offline";
+        private bool panelConnected;
 
         public string Status => status;
 
@@ -58,6 +59,8 @@ namespace TumbagPreso.Multiplayer
             Instance = this;
             networkManager = GetComponent<NetworkManager>();
             transport = GetComponent<UnityTransport>();
+            // A crashed or killed client is noticed after this time (the default is 30 s, which leaves a ghost player in the lobby).
+            transport.DisconnectTimeoutMS = 6000;
 
             networkManager.NetworkConfig.ConnectionApproval = true;
             networkManager.ConnectionApprovalCallback = ApproveConnection;
@@ -200,13 +203,17 @@ namespace TumbagPreso.Multiplayer
         {
             if (!showDebugPanel || networkManager == null) return;
 
+            // The control layout must be identical in the Layout and Repaint events of one frame, otherwise IMGUI logs
+            // "EndLayoutGroup: BeginLayoutGroup must be called first". Decide it once, on the Layout event.
+            if (Event.current.type == EventType.Layout) panelConnected = networkManager.IsClient || networkManager.IsServer;
+
             float s = Mathf.Max(1f, Screen.height / 540f);
             GUI.matrix = Matrix4x4.Scale(new Vector3(s, s, 1f));
             GUILayout.BeginArea(new Rect(10, 10, 300, 260), GUI.skin.box);
             GUILayout.Label("TUMBAG PRESO - Network Test (Phase 1)");
             GUILayout.Label("Status: " + status);
 
-            if (!networkManager.IsClient && !networkManager.IsServer)
+            if (!panelConnected)
             {
                 GUILayout.Label("Host address (for Client):");
                 address = GUILayout.TextField(address);

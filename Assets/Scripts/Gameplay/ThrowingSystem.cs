@@ -76,12 +76,46 @@ namespace TumbagPreso.Gameplay
             IsAiming.Value = false;
         }
 
+        /// <summary>This runner's own slipper (server only).</summary>
+        public SlipperController OwnSlipper { get { return slipper; } }
+
+        /// <summary>Server only. True once this runner has thrown the slipper at least once this round. Used by the tag rules.</summary>
+        public bool ServerHasThrown { get; private set; }
+
+        /// <summary>Server only. Clears the slipper and aiming state (new round or back in the lobby).</summary>
+        public void ServerResetState()
+        {
+            if (!IsServer) return;
+            ServerHasThrown = false;
+            slipper = null;
+            HasSlipper.Value = false;
+            IsAiming.Value = false;
+        }
+
+        /// <summary>Server only. An eliminated runner can no longer aim; a slipper still in their hand is removed.</summary>
+        public void ServerOnEliminated()
+        {
+            if (!IsServer) return;
+
+            IsAiming.Value = false;
+            if (slipper != null && HasSlipper.Value && slipper.State.Value == SlipperState.Held)
+            {
+                HasSlipper.Value = false;
+                slipper.NetworkObject.Despawn(true);
+                slipper = null;
+            }
+        }
+
         private void ServerTick()
         {
             GameManager gm = GameManager.Instance;
             bool roundRunning = gm != null && gm.Phase.Value == GamePhase.InRound;
-            bool canAim = roundRunning && player.Role.Value == PlayerRole.Runner && HasSlipper.Value && slipper != null;
+            bool canAim = roundRunning && player.Role.Value == PlayerRole.Runner && !player.IsEliminated.Value && HasSlipper.Value && slipper != null;
             bool onLine = canAim && ArenaLayout.Instance != null && ArenaLayout.Instance.IsOnThrowingLine(transform.position);
+            // Aiming starts on the line, but a small tolerance keeps it alive when the runner is nudged a few centimetres off the edge
+            // (bumped by another player, or standing right on the border of the 0.9-unit-thick zone).
+            float tolerance = gm != null ? gm.Settings.ThrowLineTolerance : 0f;
+            bool nearLine = canAim && ArenaLayout.Instance != null && ArenaLayout.Instance.IsNearThrowingLine(transform.position, tolerance);
 
             if (!IsAiming.Value)
             {
@@ -89,7 +123,7 @@ namespace TumbagPreso.Gameplay
                 return;
             }
 
-            if (!onLine)
+            if (!nearLine)
             {
                 IsAiming.Value = false; // stepped off the line or lost the slipper: aiming is cancelled
                 return;
@@ -117,7 +151,10 @@ namespace TumbagPreso.Gameplay
 
             IsAiming.Value = false;
             HasSlipper.Value = false;
+            ServerHasThrown = true;
             slipper.ServerLaunch(transform.position, direction, speed, player);
+            PickupSystem pickup = GetComponent<PickupSystem>();
+            if (pickup != null) pickup.ServerOnThrown();
             return true;
         }
 
@@ -142,7 +179,7 @@ namespace TumbagPreso.Gameplay
             GameManager gm = GameManager.Instance;
             if (gm == null || gm.Phase.Value != GamePhase.InRound) return;
             if (player.Role.Value != PlayerRole.Runner || !HasSlipper.Value || !IsAiming.Value) return;
-            if (ArenaLayout.Instance == null || !ArenaLayout.Instance.IsOnThrowingLine(transform.position)) return;
+            if (ArenaLayout.Instance == null || !ArenaLayout.Instance.IsNearThrowingLine(transform.position, gm.Settings.ThrowLineTolerance)) return;
             if (NetworkManager.ServerTime.Time > AimEndServerTime.Value + 0.25) return;
 
             ServerThrow(direction);

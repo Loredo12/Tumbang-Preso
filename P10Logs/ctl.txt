@@ -1,0 +1,2 @@
+taya=idle
+hostcmd=start:1
